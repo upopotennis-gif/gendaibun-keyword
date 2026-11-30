@@ -29,6 +29,7 @@
     xpSameSubject: 1.5,    // 相棒の教科を解いたときの倍率
     xpSet: 5,
     cost: 30,
+    multi: 10,             // 10連（まとめて回すだけ。値段も確率も1回ずつと同じ）
     rates: { nami: 62, chin: 30, ki: 8 },
     pity: 15,              // 稀が出ないまま15回目は必ず稀
     sameSubjectShare: 0.6, // 開いている教科の付喪神が出る割合
@@ -413,8 +414,7 @@
 
   // ------------------------------------------------------------------ ガチャ
   function pickFrom(list){ return list[Math.floor(Math.random() * list.length)]; }
-  function pull(){
-    if(S.coins < R.cost) return null;
+  function pullCore(){
     S.coins -= R.cost; S.pulls++; S.pity++;
     var r;
     if(S.pity >= R.pity) r = "ki";
@@ -426,11 +426,28 @@
     var pool = CHARS.filter(function(c){ return c.r === r; });
     var mine = pool.filter(function(c){ return c.subj === SUBJECT; });
     var c = (mine.length && Math.random() < R.sameSubjectShare) ? pickFrom(mine) : pickFrom(pool);
+    var had = !!S.owned[c.id], before = had ? stageOf(c.id) : 0;
     var res = obtain(c.id, "gacha");
+    res.evolved = had && stageOf(c.id) > before;
+    return res;
+  }
+  function pull(){
+    if(S.coins < R.cost) return null;
+    var res = pullCore();
     checkSecrets();
     save();
     refreshFab();
     return res;
+  }
+  // まとめて回す（10連）。1回ずつ回すのと中身は同じで、結果を一覧で返す
+  function pullMany(n){
+    if(S.coins < R.cost * n) return null;
+    var out = [];
+    for(var i = 0; i < n; i++) out.push(pullCore());
+    checkSecrets();
+    save();
+    refreshFab();
+    return out;
   }
 
   // ------------------------------------------------------------------ 見た目
@@ -456,7 +473,7 @@
     "@media (prefers-color-scheme:dark){.tk-panel{--tk-bg:#1d1b26;--tk-ink:#efe8d6;--tk-soft:#aaa18c;--tk-line:#3b3750;--tk-card:#27243a}",
     " .tk-fab{background:#27243a;border-color:#efe8d6}",
     " .tk-sil{filter:brightness(0) invert(1)!important;opacity:.16!important}",
-    " .tk-fab svg,.tk-cell svg,.tk-big svg,.tk-goal .tk-ic svg,.tk-reveal svg{filter:drop-shadow(0 0 1.2px rgba(255,250,235,.85))}}",
+    " .tk-fab svg,.tk-cell svg,.tk-big svg,.tk-goal .tk-ic svg,.tk-reveal svg,.tk-tc svg{filter:drop-shadow(0 0 1.2px rgba(255,250,235,.85))}}",
     ".tk-sil{filter:brightness(0);opacity:.18}",
     ".tk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}",
     ".tk-head h2{margin:0;font-size:1.1rem;font-family:'Shippori Mincho',serif}",
@@ -495,15 +512,29 @@
     ".tk-shake{animation:tks .7s ease}@keyframes tks{0%,100%{transform:rotate(0)}20%{transform:rotate(-8deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-5deg)}80%{transform:rotate(5deg)}}",
     ".tk-reveal{animation:tkr .6s ease}@keyframes tkr{from{opacity:0;transform:scale(.5) rotate(-10deg)}to{opacity:1;transform:none}}",
     ".tk-new{color:#e25c4a;font-weight:800;letter-spacing:.1em}",
+    ".tk-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}",
+    ".tk-pair .tk-btn{padding:12px 4px;font-size:1rem;line-height:1.35}.tk-pair .tk-btn small{display:block;font-size:14px;font-weight:700}",
+    ".tk-ten{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}",
+    ".tk-tc{display:flex;align-items:center;gap:6px;min-height:76px;border:2.5px solid var(--tk-line);border-radius:12px;background:var(--tk-card);",
+    " padding:6px;text-align:left;font:inherit;color:inherit;cursor:pointer;animation:tkr .45s ease backwards}",
+    ".tk-tc svg{width:56px;height:56px;flex:none;overflow:visible}",
+    ".tk-tc b{display:block;font-size:14px;line-height:1.3}",
+    ".tk-tc .tk-tl{display:block;font-size:14px;line-height:1.5;color:var(--tk-soft)}",
+    ".tk-tc .tk-rr{display:inline-block;font-style:normal;font-weight:700;color:#fff;border-radius:6px;padding:0 6px;margin-right:4px}",
+    ".tk-tc .tk-tn{color:#e25c4a;font-weight:800}",
+    ".tk-tc.tk-ki{box-shadow:0 0 0 2px rgba(224,180,60,.45),0 0 14px rgba(224,180,60,.6)}",
+    ".tk-tc[aria-pressed=true]{outline:3px solid #e0b43c;outline-offset:1px}",
+    ".tk-tdetail{border-top:1px dashed var(--tk-line);margin:4px 0 12px;padding-top:10px;text-align:center}",
     ".tk-rates{font-size:.76rem;color:var(--tk-soft);margin-top:12px;line-height:1.7}",
     ".tk-note{font-size:.74rem;color:var(--tk-soft);margin-top:16px;line-height:1.7}",
-    "@media (prefers-reduced-motion:reduce){.tk-bounce,.tk-pop,.tk-shake,.tk-reveal{animation:none}}"
+    "@media (prefers-reduced-motion:reduce){.tk-bounce,.tk-pop,.tk-shake,.tk-reveal,.tk-tc{animation:none}}"
   ].join("\n");
 
   function esc(s){ return String(s).replace(/[&<>"]/g, function(m){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]; }); }
   function tag(t, color){ return '<span class="tk-tag" style="background:' + color + '">' + esc(t) + "</span>"; }
 
   var fab, panelOpen = false, veil, tab = "partner";
+  var tenResult = null;   // 10連の結果（一覧を見せている間だけ入っている）
 
   function eggSVG(){
     return '<svg viewBox="0 0 100 100" aria-hidden="true">' + path("M50 10 C24 10 18 50 18 62 C18 82 32 92 50 92 C68 92 82 82 82 62 C82 50 76 10 50 10 Z", "#f6efdc") +
@@ -541,6 +572,7 @@
   // ---- パネル
   function openPanel(which){
     tab = which || (S.partner ? "partner" : "starter");
+    tenResult = null;
     if(!veil){
       veil = document.createElement("div");
       veil.className = "tk-veil";
@@ -552,6 +584,7 @@
   }
   function closePanel(){
     panelOpen = false;
+    tenResult = null;
     if(veil && veil.parentNode) veil.parentNode.removeChild(veil);
     if(fab) fab.focus();
   }
@@ -617,15 +650,45 @@
     return h + note();
   }
 
+  function tenHTML(){
+    var nNew = tenResult.filter(function(r){ return r.isNew; }).length;
+    var can = S.coins >= R.cost * R.multi;
+    var h = '<div class="tk-shrine"><div style="font-size:1.1rem;font-weight:800">' + R.multi + "連の結果</div>" +
+      '<p class="tk-soft" style="margin:2px 0 0;font-size:14px">新しい仲間 ' + nNew + "体・かけら " + (tenResult.length - nNew) + "個。押すとくわしく見られます。</p></div>" +
+      '<div class="tk-ten">' + tenResult.map(function(res, i){
+        var c = BY[res.id], st = stageOf(res.id), col = RARITY[c.r].color;
+        return '<button type="button" class="tk-tc' + (c.r === "ki" ? " tk-ki" : "") + '" data-ten="' + i + '" aria-pressed="false" style="border-color:' + col +
+          ";animation-delay:" + (i * 0.09).toFixed(2) + 's">' + art(res.id, st) + "<span><b>" + esc(c.n[st]) + '</b><span class="tk-tl">' +
+          '<i class="tk-rr" style="background:' + col + '">' + RARITY[c.r].label + "</i>" +
+          (res.isNew ? '<span class="tk-tn">NEW！</span>' : (res.evolved ? '<span class="tk-tn">進化！</span>' : "経験+" + res.xp)) + "</span></span></button>";
+      }).join("") + "</div>" +
+      '<div id="tk-tdetail" aria-live="polite"></div>' +
+      '<button type="button" class="tk-btn" data-act="pull10"' + (can ? "" : " disabled") + ">" +
+        (can ? "もう一度 " + R.multi + "連（" + R.cost * R.multi + "枚）" : "あと " + (R.cost * R.multi - S.coins) + " 枚でもう一度 " + R.multi + "連") + "</button>" +
+      '<button type="button" class="tk-btn tk-sub" style="margin-top:10px" data-act="tenback">ガチャにもどる（墨玉 ' + S.coins + " 枚）</button>";
+    return h + note();
+  }
+  function tenDetailHTML(res){
+    var c = BY[res.id], st = stageOf(res.id);
+    return '<div class="tk-tdetail"><div style="width:130px;height:130px;margin:0 auto" class="tk-big">' + art(res.id, st) + "</div>" +
+      '<div class="tk-name">' + esc(c.n[st]) + "</div><div>" + tag(RARITY[c.r].label, RARITY[c.r].color) + tag(SUBJ[c.subj].label, SUBJ[c.subj].color) + tag(STAGE_LABEL[st], "#7a7060") + "</div>" +
+      '<p style="font-size:.9rem;margin:6px 0 10px">' + esc(c.f) + "</p>" +
+      (S.partner === res.id ? '<p class="tk-soft" style="margin:0">いまの相棒です。</p>' : '<button type="button" class="tk-btn tk-sub" data-pick="' + res.id + '">この子を相棒にする</button>') + "</div>";
+  }
+
   function gachaHTML(){
-    var can = S.coins >= R.cost;
+    if(tenResult) return tenHTML();
+    var can = S.coins >= R.cost, can10 = S.coins >= R.cost * R.multi;
     var h = '<div class="tk-shrine"><div class="tk-box" id="tk-box">' + shrineSVG() + "</div>" +
       '<div style="font-size:1.1rem;font-weight:800">墨玉 ' + S.coins + " 枚</div>" +
       '<p class="tk-soft" style="margin:2px 0 12px">1回 ' + R.cost + " 枚。" + (SUBJECT === "all" ? "古文・漢文・現代文の付喪神が同じ割合で出ます。" : "いま開いている" + SUBJ[SUBJECT].label + "の付喪神が出やすくなっています。") + "</p>" +
-      '<button type="button" class="tk-btn" data-act="pull"' + (can ? "" : " disabled") + ">" + (can ? "ガチャを回す（" + R.cost + "枚）" : "あと " + (R.cost - S.coins) + " 枚で回せます") + "</button>" +
+      '<div class="tk-pair"><button type="button" class="tk-btn" data-act="pull"' + (can ? "" : " disabled") + ">1回まわす<small>" + R.cost + "枚</small></button>" +
+      '<button type="button" class="tk-btn" data-act="pull10"' + (can10 ? "" : " disabled") + ">" + R.multi + "連でまわす<small>" + R.cost * R.multi + "枚</small></button></div>" +
+      (can10 ? "" : '<p class="tk-soft" style="margin:8px 0 0;font-size:14px">' + (can ? "" : "あと " + (R.cost - S.coins) + " 枚で1回、") + "あと " + (R.cost * R.multi - S.coins) + " 枚で" + R.multi + "連を回せます。</p>") +
       '<div id="tk-result" aria-live="polite"></div>' +
       '<div class="tk-rates">出る確率　並 ' + R.rates.nami + "%・珍 " + R.rates.chin + "%・稀 " + R.rates.ki + "%<br>" +
       "稀が出ないまま " + R.pity + " 回目は必ず稀（いま " + S.pity + " 回）<br>" +
+      R.multi + "連は、1回ずつを" + R.multi + "回まとめて回すものです（値段も確率も同じ）。<br>" +
       "持っている付喪神が出たときは「かけら」になり、その子の経験が増えます。<br>" +
       "墨玉は 正解1問で" + R.coinPerCorrect + "枚・1セット解き終えて" + R.coinSet + "枚・全問正解で+" + R.coinPerfect + "枚・その日最初のセットで+" + R.coinFirstOfDay + "枚。" +
       "問題から得られるのは1日" + R.dailyAnswerCap + "枚まで（今日 " + (S.today.d === today() ? S.today.coins : 0) + " 枚）。</div></div>";
@@ -659,7 +722,7 @@
 
   function wire(){
     veil.querySelectorAll("[data-act=close]").forEach(function(b){ b.onclick = closePanel; });
-    veil.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ tab = b.getAttribute("data-tab"); renderPanel(); }; });
+    veil.querySelectorAll("[data-tab]").forEach(function(b){ b.onclick = function(){ tab = b.getAttribute("data-tab"); tenResult = null; renderPanel(); }; });
     veil.querySelectorAll("[data-starter]").forEach(function(b){
       b.onclick = function(){
         var id = b.getAttribute("data-starter");
@@ -671,11 +734,36 @@
       };
     });
     veil.querySelectorAll("[data-pick]").forEach(function(b){
-      b.onclick = function(){ S.partner = b.getAttribute("data-pick"); save(); refreshFab(); tab = "partner"; renderPanel(); };
+      b.onclick = function(){ S.partner = b.getAttribute("data-pick"); save(); refreshFab(); tab = "partner"; tenResult = null; renderPanel(); };
+    });
+    var tb = veil.querySelector("[data-act=pull10]");
+    if(tb) tb.onclick = function(){
+      veil.querySelectorAll("[data-act=pull],[data-act=pull10]").forEach(function(b){ b.disabled = true; });
+      var box = document.getElementById("tk-box");
+      if(box){ box.classList.remove("tk-shake"); void box.offsetWidth; box.classList.add("tk-shake"); }
+      var list = pullMany(R.multi);
+      setTimeout(function(){
+        if(list) tenResult = list;
+        renderPanel();
+        var p = veil.querySelector(".tk-panel"); if(p) p.scrollTop = 0;
+        showQueue();
+      }, box ? 750 : 0);
+    };
+    var bb = veil.querySelector("[data-act=tenback]");
+    if(bb) bb.onclick = function(){ tenResult = null; renderPanel(); };
+    veil.querySelectorAll("[data-ten]").forEach(function(b){
+      b.onclick = function(){
+        veil.querySelectorAll("[data-ten]").forEach(function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        var d = document.getElementById("tk-tdetail");
+        d.innerHTML = tenDetailHTML(tenResult[+b.getAttribute("data-ten")]);
+        var pk = d.querySelector("[data-pick]");
+        if(pk) pk.onclick = function(){ S.partner = pk.getAttribute("data-pick"); save(); refreshFab(); tab = "partner"; tenResult = null; renderPanel(); };
+        d.scrollIntoView({ block: "nearest" });
+      };
     });
     var pb = veil.querySelector("[data-act=pull]");
     if(pb) pb.onclick = function(){
-      pb.disabled = true;
+      veil.querySelectorAll("[data-act=pull],[data-act=pull10]").forEach(function(b){ b.disabled = true; });
       var box = document.getElementById("tk-box"), out = document.getElementById("tk-result");
       box.classList.remove("tk-shake"); void box.offsetWidth; box.classList.add("tk-shake");
       var res = pull();
