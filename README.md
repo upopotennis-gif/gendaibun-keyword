@@ -184,8 +184,9 @@ python3 tools/build-guide.py kindai                # ページと一覧（動画
 `index.html` をブラウザで開くだけです。GitHub Pages で公開すれば、URLを配るだけで使えます。
 公開先は <https://upopotennis-gif.github.io/gendaibun-keyword/>。
 
-学習状況は閲覧している端末のブラウザ（`localStorage`、キーは `gendaibun-kw-v3`）にのみ
-保存されます。サーバには何も送信しません。
+学習状況は閲覧している端末のブラウザ（`localStorage`、キーは `gendaibun-kw-v3`）に
+保存されます。先生には、利用のようす（開いた回数、解いた数と正解数）だけが、名前の分からない形で
+届きます（`riyou.js`）。答えの中身は送りません。
 
 端末をまたぐときは、**進捗**タブ下部の「学習状況の持ち出し」から書き出します。JSONファイル
 への書き出しと、文字列のコピーの両方を用意してあります（スマートフォンではファイルの
